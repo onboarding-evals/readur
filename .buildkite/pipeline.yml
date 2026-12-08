@@ -105,6 +105,28 @@ steps:
       paths:
         - .bk-cache
 
+  # ---- Rank 4: tests needing an in-process service (no external deps) --------
+  # The project's frontend integration suite runs standalone (see the
+  # frontend-integration-tests job in test-integration.yml): just npm + vitest,
+  # no backend or database.
+  - label: ":javascript: Frontend integration tests"
+    key: frontend-integration-tests
+    command: |
+      source .buildkite/lib.sh
+      setup_mise
+      mise install node
+      cd frontend
+      npm ci
+      npm run test:integration
+    agents:
+      queue: linux-medium
+    timeout_in_minutes: 25
+    cache:
+      name: node
+      paths:
+        - .bk-cache
+        - frontend/node_modules
+
   # NOTE: The Rust steps (unit tests, complexity ratchet, TS-bindings drift) and
   # their Tesseract/Rust toolchain needs are tracked separately — the hosted
   # linux agents ship Tesseract 4.1 (Ubuntu 22.04) but the crate's bindings
