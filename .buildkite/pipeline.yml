@@ -1,0 +1,158 @@
+# Buildkite CI for readur.
+#
+# Mirrors the pull-request checks the project runs in GitHub Actions, one step
+# per check so they run in parallel. Each step bootstraps the pinned toolchain
+# (via mise, from .mise/config.toml) and the OCR system libraries it needs; see
+# .buildkite/lib.sh. Dependency downloads and toolchains are cached under
+# .bk-cache/ in a hosted-agent cache volume.
+#
+# Ranks 1-3 (unit tests; build/type-check; lint/ratchets).
+
+env:
+  CARGO_TERM_COLOR: always
+
+steps:
+  # ---- Rank 1: unit tests (code only) ----------------------------------------
+  - label: ":rust: Rust unit tests"
+    key: rust-unit-tests
+    command: |
+      source .buildkite/lib.sh
+      install_build_deps
+      install_ocr_runtime
+      setup_mise
+      mise install rust
+      cargo test --lib --no-fail-fast
+      cargo test --tests unit_tests --no-fail-fast
+    env:
+      RUST_BACKTRACE: "1"
+    agents:
+      queue: linux-large
+    timeout_in_minutes: 40
+    cache:
+      name: rust
+      paths:
+        - .bk-cache
+
+  - label: ":javascript: Frontend unit tests"
+    key: frontend-unit-tests
+    command: |
+      source .buildkite/lib.sh
+      setup_mise
+      mise install node
+      cd frontend
+      npm ci
+      npm run test:unit
+    agents:
+      queue: linux-medium
+    timeout_in_minutes: 25
+    cache:
+      name: node
+      paths:
+        - .bk-cache
+        - frontend/node_modules
+
+  - label: ":python: Ratchet script tests"
+    key: ratchets-test
+    command: |
+      source .buildkite/lib.sh
+      ensure_python
+      python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+    agents:
+      queue: linux-small
+    timeout_in_minutes: 10
+
+  # ---- Rank 2: build / type-check --------------------------------------------
+  - label: ":typescript: Frontend type-check"
+    key: frontend-type-check
+    command: |
+      source .buildkite/lib.sh
+      setup_mise
+      mise install node
+      cd frontend
+      npm ci
+      npm run type-check
+      npm run type-check:test
+    agents:
+      queue: linux-medium
+    timeout_in_minutes: 25
+    cache:
+      name: node
+      paths:
+        - .bk-cache
+        - frontend/node_modules
+
+  - label: ":vite: Frontend build"
+    key: frontend-build
+    command: |
+      source .buildkite/lib.sh
+      setup_mise
+      mise install node
+      cd frontend
+      npm ci
+      npm run build
+    agents:
+      queue: linux-medium
+    timeout_in_minutes: 25
+    cache:
+      name: node
+      paths:
+        - .bk-cache
+        - frontend/node_modules
+
+  # ---- Rank 3: lint / ratchets -----------------------------------------------
+  - label: ":straight_ruler: File-length ratchet"
+    key: file-length-ratchet
+    command: |
+      source .buildkite/lib.sh
+      ensure_python
+      python3 scripts/lint-file-length.py
+    agents:
+      queue: linux-small
+    timeout_in_minutes: 10
+
+  - label: ":clippy: Complexity ratchet"
+    key: complexity-ratchet
+    command: |
+      source .buildkite/lib.sh
+      install_build_deps
+      setup_mise
+      mise install rust
+      MISE_TASK_RUN_AUTO_INSTALL=false mise run complexity-check
+    agents:
+      queue: linux-large
+    timeout_in_minutes: 40
+    cache:
+      name: rust
+      paths:
+        - .bk-cache
+
+  - label: ":earth_americas: Locale parity"
+    key: locale-parity
+    command: |
+      source .buildkite/lib.sh
+      setup_mise
+      mise install node
+      node scripts/check-locale-parity.mjs
+    agents:
+      queue: linux-small
+    timeout_in_minutes: 15
+    cache:
+      name: node
+      paths:
+        - .bk-cache
+
+  - label: ":typescript: TS bindings up to date"
+    key: ts-bindings-check
+    command: |
+      source .buildkite/lib.sh
+      install_build_deps
+      setup_mise
+      mise install rust
+      scripts/check-ts-bindings.sh
+    agents:
+      queue: linux-large
+    timeout_in_minutes: 40
+    cache:
+      name: rust
+      paths:
+        - .bk-cache
