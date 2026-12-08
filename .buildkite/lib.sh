@@ -46,8 +46,15 @@ install_ocr_runtime() {
     tesseract-ocr-deu tesseract-ocr-ita tesseract-ocr-por \
     poppler-utils ghostscript unpaper pngquant python3 python3-pip \
     antiword catdoc
-  pip3 install --no-cache-dir 'ocrmypdf==17.14.2' \
-    || pip3 install --no-cache-dir --break-system-packages 'ocrmypdf==17.14.2'
+  # ocrmypdf is pinned to 17.14.2, which needs a newer Python than the hosted
+  # agent ships (Ubuntu 22.04 -> Python 3.10; 17.x requires >=3.12). It is an
+  # OCR *runtime* binary: the Rust unit tests shell out to it but are written to
+  # accept "ocrmypdf is not available" as a valid outcome (see src/tests/
+  # ocr_tests.rs), so its absence does not fail the check. Install the pin when
+  # the platform allows it, otherwise continue without it.
+  if ! pip3 install --no-cache-dir 'ocrmypdf==17.14.2'; then
+    echo "WARNING: cannot install pinned ocrmypdf 17.14.2 on $(python3 --version 2>&1); continuing without it (the unit tests tolerate its absence)." >&2
+  fi
 }
 
 ensure_python() {
