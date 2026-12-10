@@ -17,6 +17,10 @@ steps:
     timeout_in_minutes: 60
     agents:
       queue: linux-medium
+    env:
+      # Start a postgres:18 sidecar so the --lib tests that create per-test
+      # databases (readur::test_db) have a server to connect to.
+      READUR_NEED_POSTGRES: "1"
     cache:
       name: cargo-rust-unit-tests
       key: "cargo-{{ checksum \"Cargo.lock\" }}"
