@@ -3,6 +3,6 @@
 # en/de/es/fr translation files must share an identical key set.
 source .buildkite/lib/common.sh
 
-setup_mise node
+setup_mise_node
 
 node scripts/check-locale-parity.mjs

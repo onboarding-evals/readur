@@ -2,26 +2,26 @@
 #
 # Shared helpers for readur's Buildkite steps.
 #
-# Every step runs on a fresh hosted agent (Ubuntu 22.04, root, Docker + apt
-# available, Node 20 and Python 3.10 preinstalled, no Rust), so each step
-# installs the toolchain and system libraries it needs. Source this file from a
-# step script (the working directory is always the repository root), then call
-# the setup_* helpers you need.
+# The hosted agents are Ubuntu 22.04 (root, Docker + apt available, Node 20 and
+# Python 3.10 preinstalled, no Rust). That is too old for this project: the
+# tesseract-sys/tesseract-plumbing crates need libtesseract 5 headers (22.04 has
+# 4.1) and the pinned ocrmypdf needs Python >= 3.11 (22.04 has 3.10). So the Rust
+# steps run inside the project's pinned build image (rust:1.100-bookworm, i.e.
+# Debian bookworm -> tesseract 5.3 + Python 3.11) via .buildkite/lib/run-in-rust.sh,
+# and these apt/pip helpers run there. The Node/Python-only steps run on the host
+# and use mise for the pinned Node.
 #
-#   source .buildkite/lib/common.sh
-#   setup_cargo_home
-#   setup_system_deps runtime
-#   setup_mise rust
+# Source this file from a step script (the working directory is always the
+# repository root), then call the setup_* helpers you need.
 
 set -euo pipefail
 
-# apt packages.
-#   setup_system_deps build    -> the headers/libraries needed to COMPILE the
-#                                 crate: pkg-config, libclang (bindgen), clang,
+# apt packages (Debian bookworm, inside the Rust container).
+#   setup_system_deps build    -> headers/libraries to COMPILE the crate:
+#                                 pkg-config, libclang (bindgen), clang,
 #                                 tesseract + leptonica dev headers, openssl.
 #   setup_system_deps runtime  -> the above plus the OCR command-line tools the
-#                                 tests shell out to, matching the apt list in
-#                                 .github/workflows/test-unit.yml.
+#                                 tests shell out to, matching test-unit.yml.
 setup_system_deps() {
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
@@ -53,17 +53,23 @@ setup_system_deps() {
       python3-pip \
       antiword \
       catdoc
-    # Pinned ocrmypdf from PyPI, exactly as CI installs it (the apt package is
-    # older). Renovate bumps this pin upstream.
-    pip3 install --no-cache-dir 'ocrmypdf==17.14.2'
+    # Pinned ocrmypdf from PyPI, as CI installs it. --break-system-packages
+    # because bookworm's system Python is PEP 668 "externally managed".
+    pip3 install --no-cache-dir --break-system-packages 'ocrmypdf==17.14.2'
   fi
+
+  # check-ts-bindings.sh runs `git diff`; the checkout is bind-mounted from the
+  # host so git would otherwise refuse it as "dubious ownership".
+  git config --global --add safe.directory '*' || true
 }
 
 # Relocate Cargo's registry/git/bin into the workspace so the step `cache:` can
-# persist the downloaded crate sources between builds. Call before setup_mise.
+# persist the downloaded crate sources between builds. Cargo itself stays on PATH
+# from the image; only its data directory moves.
 setup_cargo_home() {
   export CARGO_HOME="$PWD/.cargo-home"
   mkdir -p "$CARGO_HOME"
+  export PATH="$CARGO_HOME/bin:$PATH"
 }
 
 # Point npm's download cache at the workspace for the same reason.
@@ -72,33 +78,19 @@ setup_npm_cache() {
   mkdir -p "$NPM_CONFIG_CACHE"
 }
 
-# Install the pinned toolchain from .mise/config.toml (+ .mise/mise.lock) and put
-# it on PATH for the rest of the step. Pass the tools to install; default is
-# "rust node". Mirrors how the project's own ratchets workflow uses mise.
-setup_mise() {
-  local tools="${*:-rust node}"
+# Install the pinned Node from .mise/config.toml (+ .mise/mise.lock) and put it on
+# PATH. Used by the host-side Node/locale steps.
+setup_mise_node() {
   export MISE_DATA_DIR="${MISE_DATA_DIR:-$HOME/.local/share/mise}"
   export MISE_YES=1
-  # A task must not pull in [tools] it does not declare (e.g. node for a
-  # Rust-only clippy task).
-  export MISE_TASK_RUN_AUTO_INSTALL=false
-
   if ! command -v mise >/dev/null 2>&1; then
     curl -fsSL https://mise.run | sh
   fi
   export PATH="$HOME/.local/bin:$PATH"
   mise trust --all >/dev/null 2>&1 || true
-
-  local t
-  for t in $tools; do
-    mise install "$t"
-    PATH="$(mise where "$t")/bin:$PATH"
-  done
-  export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
-
-  echo "--- toolchain versions"
-  command -v cargo >/dev/null 2>&1 && cargo --version || true
-  command -v rustc >/dev/null 2>&1 && rustc --version || true
-  command -v node  >/dev/null 2>&1 && node  --version || true
-  command -v npm   >/dev/null 2>&1 && npm   --version || true
+  mise install node
+  export PATH="$(mise where node)/bin:$PATH"
+  echo "--- node toolchain"
+  node --version
+  npm --version
 }

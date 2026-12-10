@@ -13,7 +13,7 @@ steps:
   # ---- Rank 1: tests ------------------------------------------------------
   - label: ":rust: unit tests"
     key: rust-unit-tests
-    command: bash .buildkite/steps/rust-unit-tests.sh
+    command: bash .buildkite/lib/run-in-rust.sh .buildkite/steps/rust-unit-tests.sh
     timeout_in_minutes: 60
     agents:
       queue: linux-medium
@@ -39,7 +39,7 @@ steps:
   # ---- Rank 2: build + type check -----------------------------------------
   - label: ":rust: release build"
     key: rust-build
-    command: bash .buildkite/steps/rust-build.sh
+    command: bash .buildkite/lib/run-in-rust.sh .buildkite/steps/rust-build.sh
     timeout_in_minutes: 60
     agents:
       queue: linux-medium
@@ -76,7 +76,7 @@ steps:
 
   - label: ":typescript: generated bindings up to date"
     key: ts-bindings
-    command: bash .buildkite/steps/ts-bindings.sh
+    command: bash .buildkite/lib/run-in-rust.sh .buildkite/steps/ts-bindings.sh
     timeout_in_minutes: 60
     agents:
       queue: linux-medium
@@ -90,7 +90,7 @@ steps:
   # ---- Rank 3: lint / ratchets --------------------------------------------
   - label: ":clippy: complexity ratchet"
     key: complexity-check
-    command: bash .buildkite/steps/complexity-check.sh
+    command: bash .buildkite/lib/run-in-rust.sh .buildkite/steps/complexity-check.sh
     timeout_in_minutes: 60
     agents:
       queue: linux-medium

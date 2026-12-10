@@ -4,7 +4,7 @@
 source .buildkite/lib/common.sh
 
 setup_npm_cache
-setup_mise node
+setup_mise_node
 
 cd frontend
 npm ci --prefer-offline --no-audit --no-fund
