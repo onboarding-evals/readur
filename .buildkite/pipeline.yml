@@ -1,0 +1,123 @@
+## readur CI pipeline (Buildkite)
+##
+## Ranks 1-3 of the project's existing pull-request CI: tests that need only the
+## code, the build + type check, and the lint/ratchet gates. Each check is its own
+## step, each on a single OS (hosted Ubuntu) and one language version (the pins in
+## .mise/config.toml), each with a timeout. Heavier Rust steps run on linux-medium,
+## light checks on linux-small. See .buildkite/steps/*.sh for the commands.
+
+env:
+  CARGO_TERM_COLOR: always
+
+steps:
+  # ---- Rank 1: tests ------------------------------------------------------
+  - label: ":rust: unit tests"
+    key: rust-unit-tests
+    command: bash .buildkite/steps/rust-unit-tests.sh
+    timeout_in_minutes: 60
+    agents:
+      queue: linux-medium
+    cache:
+      name: cargo-rust-unit-tests
+      key: "cargo-{{ checksum \"Cargo.lock\" }}"
+      paths:
+        - ".cargo-home/registry"
+        - ".cargo-home/git"
+
+  - label: ":vitest: frontend unit tests"
+    key: frontend-unit-tests
+    command: bash .buildkite/steps/frontend-unit-tests.sh
+    timeout_in_minutes: 25
+    agents:
+      queue: linux-small
+    cache:
+      name: npm
+      key: "npm-{{ checksum \"frontend/package-lock.json\" }}"
+      paths:
+        - ".npm-cache"
+
+  # ---- Rank 2: build + type check -----------------------------------------
+  - label: ":rust: release build"
+    key: rust-build
+    command: bash .buildkite/steps/rust-build.sh
+    timeout_in_minutes: 60
+    agents:
+      queue: linux-medium
+    cache:
+      name: cargo-rust-build
+      key: "cargo-{{ checksum \"Cargo.lock\" }}"
+      paths:
+        - ".cargo-home/registry"
+        - ".cargo-home/git"
+
+  - label: ":typescript: type check"
+    key: frontend-type-check
+    command: bash .buildkite/steps/frontend-type-check.sh
+    timeout_in_minutes: 25
+    agents:
+      queue: linux-small
+    cache:
+      name: npm
+      key: "npm-{{ checksum \"frontend/package-lock.json\" }}"
+      paths:
+        - ".npm-cache"
+
+  - label: ":vite: frontend build"
+    key: frontend-build
+    command: bash .buildkite/steps/frontend-build.sh
+    timeout_in_minutes: 25
+    agents:
+      queue: linux-small
+    cache:
+      name: npm
+      key: "npm-{{ checksum \"frontend/package-lock.json\" }}"
+      paths:
+        - ".npm-cache"
+
+  - label: ":typescript: generated bindings up to date"
+    key: ts-bindings
+    command: bash .buildkite/steps/ts-bindings.sh
+    timeout_in_minutes: 60
+    agents:
+      queue: linux-medium
+    cache:
+      name: cargo-ts-bindings
+      key: "cargo-{{ checksum \"Cargo.lock\" }}"
+      paths:
+        - ".cargo-home/registry"
+        - ".cargo-home/git"
+
+  # ---- Rank 3: lint / ratchets --------------------------------------------
+  - label: ":clippy: complexity ratchet"
+    key: complexity-check
+    command: bash .buildkite/steps/complexity-check.sh
+    timeout_in_minutes: 60
+    agents:
+      queue: linux-medium
+    cache:
+      name: cargo-complexity
+      key: "cargo-{{ checksum \"Cargo.lock\" }}"
+      paths:
+        - ".cargo-home/registry"
+        - ".cargo-home/git"
+
+  - label: ":straight_ruler: file-length ratchet"
+    key: lines-check
+    command: bash .buildkite/steps/lines-check.sh
+    timeout_in_minutes: 15
+    agents:
+      queue: linux-small
+
+  - label: ":snake: ratchet script tests"
+    key: ratchets-test
+    command: bash .buildkite/steps/ratchets-test.sh
+    timeout_in_minutes: 15
+    agents:
+      queue: linux-small
+
+  - label: ":globe_with_meridians: locale parity"
+    key: locale-parity
+    command: bash .buildkite/steps/locale-parity.sh
+    timeout_in_minutes: 15
+    agents:
+      queue: linux-small
