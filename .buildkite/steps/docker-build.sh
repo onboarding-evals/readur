@@ -9,7 +9,10 @@
 set -euo pipefail
 
 echo "+++ :docker: building the readur image (no push)"
+# The hosted agent's buildx uses a remote/buildkit driver, so without --push or
+# --load the result stays in the build cache (not the local image store). That is
+# fine here: a successful build is the check, and we deliberately do not push. A
+# non-zero exit from any Dockerfile stage fails the step.
 docker build --tag readur:ci-build .
 
-echo "--- built image"
-docker image inspect readur:ci-build --format 'built {{.Id}} ({{.Size}} bytes)'
+echo "--- image built successfully (not pushed)"
