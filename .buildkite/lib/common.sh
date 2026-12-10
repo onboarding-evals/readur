@@ -63,16 +63,16 @@ setup_system_deps() {
   git config --global --add safe.directory '*' || true
 }
 
-# Relocate Cargo's registry/git/bin into the workspace so the step `cache:` can
-# persist the downloaded crate sources between builds. Cargo itself stays on PATH
-# from the image; only its data directory moves.
+# Keep Cargo's registry/git/bin inside the workspace (not the image's global
+# CARGO_HOME) so everything the step writes stays under the checkout. Cargo itself
+# stays on PATH from the image; only its data directory moves.
 setup_cargo_home() {
   export CARGO_HOME="$PWD/.cargo-home"
   mkdir -p "$CARGO_HOME"
   export PATH="$CARGO_HOME/bin:$PATH"
 }
 
-# Point npm's download cache at the workspace for the same reason.
+# Point npm's download cache at the workspace (kept under the checkout).
 setup_npm_cache() {
   export NPM_CONFIG_CACHE="$PWD/.npm-cache"
   mkdir -p "$NPM_CONFIG_CACHE"

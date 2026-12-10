@@ -1,10 +1,21 @@
 ## readur CI pipeline (Buildkite)
 ##
-## Ranks 1-3 of the project's existing pull-request CI: tests that need only the
-## code, the build + type check, and the lint/ratchet gates. Each check is its own
-## step, each on a single OS (hosted Ubuntu) and one language version (the pins in
-## .mise/config.toml), each with a timeout. Heavier Rust steps run on linux-medium,
-## light checks on linux-small. See .buildkite/steps/*.sh for the commands.
+## The project's pull-request checks that run here without a long fight:
+##   Rank 1 (tests)         rust unit tests, frontend unit tests
+##   Rank 2 (build + types) release build, frontend build, TS type check,
+##                          generated-bindings drift check
+##   Rank 3 (lint/ratchets) clippy complexity ratchet, file-length ratchet,
+##                          ratchet script tests, locale parity
+##   Rank 4 (service tests) frontend integration tests
+##   Rank 7 (image/scan)    helm chart lint/validate/unittest, docker image build
+##
+## Each check is its own step with a timeout. The Rust steps and the helm step run
+## inside the toolchain image they need (see .buildkite/lib/run-in-*.sh); the hosted
+## agents are Ubuntu 22.04 with Node 20 / Python 3.10, too old for this project.
+## Heavier steps use linux-medium, light checks linux-small.
+##
+## No dependency cache: the hosted cache volume mounts empty on each build (the log
+## showed .cargo-home/registry restored with 36K used), so it was removed.
 
 env:
   CARGO_TERM_COLOR: always
@@ -21,12 +32,6 @@ steps:
       # Start a postgres:18 sidecar so the --lib tests that create per-test
       # databases (readur::test_db) have a server to connect to.
       READUR_NEED_POSTGRES: "1"
-    cache:
-      name: cargo-rust-unit-tests
-      key: "cargo-{{ checksum \"Cargo.lock\" }}"
-      paths:
-        - ".cargo-home/registry"
-        - ".cargo-home/git"
 
   - label: ":vitest: frontend unit tests"
     key: frontend-unit-tests
@@ -34,11 +39,6 @@ steps:
     timeout_in_minutes: 25
     agents:
       queue: linux-small
-    cache:
-      name: npm
-      key: "npm-{{ checksum \"frontend/package-lock.json\" }}"
-      paths:
-        - ".npm-cache"
 
   # ---- Rank 2: build + type check -----------------------------------------
   - label: ":rust: release build"
@@ -47,12 +47,6 @@ steps:
     timeout_in_minutes: 60
     agents:
       queue: linux-medium
-    cache:
-      name: cargo-rust-build
-      key: "cargo-{{ checksum \"Cargo.lock\" }}"
-      paths:
-        - ".cargo-home/registry"
-        - ".cargo-home/git"
 
   - label: ":typescript: type check"
     key: frontend-type-check
@@ -60,11 +54,6 @@ steps:
     timeout_in_minutes: 25
     agents:
       queue: linux-small
-    cache:
-      name: npm
-      key: "npm-{{ checksum \"frontend/package-lock.json\" }}"
-      paths:
-        - ".npm-cache"
 
   - label: ":vite: frontend build"
     key: frontend-build
@@ -72,11 +61,6 @@ steps:
     timeout_in_minutes: 25
     agents:
       queue: linux-small
-    cache:
-      name: npm
-      key: "npm-{{ checksum \"frontend/package-lock.json\" }}"
-      paths:
-        - ".npm-cache"
 
   - label: ":typescript: generated bindings up to date"
     key: ts-bindings
@@ -84,12 +68,6 @@ steps:
     timeout_in_minutes: 60
     agents:
       queue: linux-medium
-    cache:
-      name: cargo-ts-bindings
-      key: "cargo-{{ checksum \"Cargo.lock\" }}"
-      paths:
-        - ".cargo-home/registry"
-        - ".cargo-home/git"
 
   # ---- Rank 3: lint / ratchets --------------------------------------------
   - label: ":clippy: complexity ratchet"
@@ -98,12 +76,6 @@ steps:
     timeout_in_minutes: 60
     agents:
       queue: linux-medium
-    cache:
-      name: cargo-complexity
-      key: "cargo-{{ checksum \"Cargo.lock\" }}"
-      paths:
-        - ".cargo-home/registry"
-        - ".cargo-home/git"
 
   - label: ":straight_ruler: file-length ratchet"
     key: lines-check
@@ -133,11 +105,6 @@ steps:
     timeout_in_minutes: 25
     agents:
       queue: linux-small
-    cache:
-      name: npm
-      key: "npm-{{ checksum \"frontend/package-lock.json\" }}"
-      paths:
-        - ".npm-cache"
 
   # ---- Rank 7: container image build + chart validation -------------------
   - label: ":helm: chart lint / validate / unittest"
