@@ -1,0 +1,122 @@
+## readur CI pipeline (Buildkite)
+##
+## The project's pull-request checks that run here without a long fight:
+##   Rank 1 (tests)         rust unit tests, frontend unit tests
+##   Rank 2 (build + types) release build, frontend build, TS type check,
+##                          generated-bindings drift check
+##   Rank 3 (lint/ratchets) clippy complexity ratchet, file-length ratchet,
+##                          ratchet script tests, locale parity
+##   Rank 4 (service tests) frontend integration tests
+##   Rank 7 (image/scan)    helm chart lint/validate/unittest, docker image build
+##
+## Each check is its own step with a timeout. The Rust steps and the helm step run
+## inside the toolchain image they need (see .buildkite/lib/run-in-*.sh); the hosted
+## agents are Ubuntu 22.04 with Node 20 / Python 3.10, too old for this project.
+## Heavier steps use linux-medium, light checks linux-small.
+##
+## No dependency cache: the hosted cache volume mounts empty on each build (the log
+## showed .cargo-home/registry restored with 36K used), so it was removed.
+
+env:
+  CARGO_TERM_COLOR: always
+
+steps:
+  # ---- Rank 1: tests ------------------------------------------------------
+  - label: ":rust: unit tests"
+    key: rust-unit-tests
+    command: bash .buildkite/lib/run-in-rust.sh .buildkite/steps/rust-unit-tests.sh
+    timeout_in_minutes: 60
+    agents:
+      queue: linux-medium
+    env:
+      # Start a postgres:18 sidecar so the --lib tests that create per-test
+      # databases (readur::test_db) have a server to connect to.
+      READUR_NEED_POSTGRES: "1"
+
+  - label: ":vitest: frontend unit tests"
+    key: frontend-unit-tests
+    command: bash .buildkite/steps/frontend-unit-tests.sh
+    timeout_in_minutes: 25
+    agents:
+      queue: linux-small
+
+  # ---- Rank 2: build + type check -----------------------------------------
+  - label: ":rust: release build"
+    key: rust-build
+    command: bash .buildkite/lib/run-in-rust.sh .buildkite/steps/rust-build.sh
+    timeout_in_minutes: 60
+    agents:
+      queue: linux-medium
+
+  - label: ":typescript: type check"
+    key: frontend-type-check
+    command: bash .buildkite/steps/frontend-type-check.sh
+    timeout_in_minutes: 25
+    agents:
+      queue: linux-small
+
+  - label: ":vite: frontend build"
+    key: frontend-build
+    command: bash .buildkite/steps/frontend-build.sh
+    timeout_in_minutes: 25
+    agents:
+      queue: linux-small
+
+  - label: ":typescript: generated bindings up to date"
+    key: ts-bindings
+    command: bash .buildkite/lib/run-in-rust.sh .buildkite/steps/ts-bindings.sh
+    timeout_in_minutes: 60
+    agents:
+      queue: linux-medium
+
+  # ---- Rank 3: lint / ratchets --------------------------------------------
+  - label: ":clippy: complexity ratchet"
+    key: complexity-check
+    command: bash .buildkite/lib/run-in-rust.sh .buildkite/steps/complexity-check.sh
+    timeout_in_minutes: 60
+    agents:
+      queue: linux-medium
+
+  - label: ":straight_ruler: file-length ratchet"
+    key: lines-check
+    command: bash .buildkite/steps/lines-check.sh
+    timeout_in_minutes: 15
+    agents:
+      queue: linux-small
+
+  - label: ":snake: ratchet script tests"
+    key: ratchets-test
+    command: bash .buildkite/steps/ratchets-test.sh
+    timeout_in_minutes: 15
+    agents:
+      queue: linux-small
+
+  - label: ":globe_with_meridians: locale parity"
+    key: locale-parity
+    command: bash .buildkite/steps/locale-parity.sh
+    timeout_in_minutes: 15
+    agents:
+      queue: linux-small
+
+  # ---- Rank 4: tests needing a service in the build -----------------------
+  - label: ":vitest: frontend integration tests"
+    key: frontend-integration-tests
+    command: bash .buildkite/steps/frontend-integration-tests.sh
+    timeout_in_minutes: 25
+    agents:
+      queue: linux-small
+
+  # ---- Rank 7: container image build + chart validation -------------------
+  - label: ":helm: chart lint / validate / unittest"
+    key: helm-validate
+    command: bash .buildkite/lib/run-in-image.sh alpine/helm:4.3.2 sh .buildkite/steps/helm-validate.sh
+    timeout_in_minutes: 20
+    agents:
+      queue: linux-small
+
+  - label: ":docker: image build (no push)"
+    key: docker-build
+    command: bash .buildkite/steps/docker-build.sh
+    timeout_in_minutes: 75
+    agents:
+      queue: linux-medium
